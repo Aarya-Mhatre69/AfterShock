@@ -258,7 +258,7 @@ async function main() {
     let lowT = 0; let slow = 1; const v2 = new THREE.Vector2(); let last = performance.now(), fps = 60;
     const loop = (now: number) => {
       requestAnimationFrame(loop);
-      const raw = Math.max(0, Math.min(0.25, (now - last) / 1000)); let dt = Math.min(0.05, raw) * ((window as any).__speed ?? 1); last = now; fps += (1 / Math.max(raw, 1e-3) - fps) * 0.05;
+      const raw = (window as any).__fixedDt ?? Math.max(0, Math.min(0.25, (now - last) / 1000)); let dt = Math.min(0.05, raw) * ((window as any).__speed ?? 1); last = now; fps += (1 / Math.max(raw, 1e-3) - fps) * 0.05;
       // auto-quality: if the frame rate stays low for a few seconds, step the graphics down one tier
       if (document.visibilityState === "visible" && raw < 0.2) { lowT = fps < 26 ? lowT + raw : 0; if (lowT > 4 && qName !== "Low") { const order = ["Ultra", "High", "Medium", "Low"]; applyQuality(order[Math.min(3, order.indexOf(qName) + 1)]); lowT = -3; fps = 40; } }
       { let on = stats.burning > 0 || stats.collapsed > 0 || flood.active; for (const c of ctx.calamities.values()) if (c.running) on = true; env.dramaTarget = on ? 1 : 0; }
@@ -287,7 +287,7 @@ async function main() {
       env.sky.position.copy(camera.position); env.clouds.position.copy(camera.position); 
       env.sun.target.position.set(0, 0, 0); env.sun.target.updateMatrixWorld();
       grade.uniforms.uTime.value = now * 0.001; grade.uniforms.uShake.value = clamp(rig.shake / 4, 0, 1); grade.uniforms.uAlert.value = clamp(ctx.alertLevel, 0, 3); grade.uniforms.uStorm.value = env.storm; grade.uniforms.uDrama.value = env.drama; grade.uniforms.uRes.value.set(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio());
-      composer.render();
+      composer.render(); (window as any).__afterRender?.(); // hook used to record promo footage
       (window as any).__fps = fps;
     };
     requestAnimationFrame(loop);
