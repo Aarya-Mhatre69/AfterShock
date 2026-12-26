@@ -68,7 +68,33 @@ h1,h2{margin:0}
 .rgrid .bad b{color:#ff9b8a}
 .rbtn{display:flex;gap:8px;margin-top:14px}.rbtn button{flex:1;padding:9px}
 @media (max-width:1280px){.dk{min-width:74px;font-size:10.5px;padding:10px 7px 8px}.dk svg{width:22px;height:22px}}
-@media (max-width:720px){#dockwrap{left:50%;max-width:96vw;bottom:8px}#hint{display:none}#mini{width:120px;height:120px;bottom:104px}#tip{display:none}.dk{width:70px;font-size:10.5px}#tools button{padding:5px 8px}#brand h1{font-size:20px}}
+@media (max-width:720px){
+  #brand,#hint,#tip{display:none}
+  #banner{top:28%;width:92vw}
+  #tools{top:calc(8px + env(safe-area-inset-top));right:50%;transform:translateX(50%);gap:4px;white-space:nowrap;z-index:3}
+  #tools button{padding:7px 8px}
+  #hud{display:flex;flex-direction:column-reverse;padding-bottom:calc(8px + env(safe-area-inset-bottom))}
+  #dockwrap{position:static;transform:none;align-self:center;width:96vw;max-width:none;gap:6px}
+  #tabs{max-width:100%;gap:2px}.tab{padding:9px 10px;white-space:nowrap}
+  #budget{margin:0 5px;font-size:11px}
+  #dock{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;width:100%;padding:6px;max-height:27vh;overflow-y:auto;overscroll-behavior:contain}
+  .dk{display:grid;grid-template-columns:20px 1fr;align-content:center;gap:2px 4px;min-width:0;min-height:44px;padding:3px 6px;text-align:left;white-space:normal;font-size:12px;line-height:1.15}
+  .dk svg{grid-row:1/3;width:19px;height:19px}.dk small{margin:0}.dk kbd{display:none}
+  .dk:last-child:nth-child(3n+1){grid-column:1/-1;grid-template-columns:20px auto;justify-content:center}
+  #mini{position:static;width:96px;height:96px;margin:0 0 12px 14px}
+  #dockwrap:has(#params:not([hidden]))~#mini{display:none}
+  #params:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;gap:0 8px;width:100%;padding:6px 12px;background:var(--panel);backdrop-filter:blur(16px);border:1px solid var(--line);border-radius:14px;max-height:30vh;overflow-y:auto;overscroll-behavior:contain;accent-color:var(--accent)}
+  #params div,#params label{display:flex;align-items:center;gap:8px;min-height:40px;font-size:12px}
+  #params div,#params label:has(input[type=range]){width:100%}
+  #params b{font-size:14px;margin-right:auto}
+  #params div span{color:var(--muted)}
+  #params button{min-height:40px}
+  #params input{margin:0}
+  #params input[type=range]{flex:1;min-width:0;height:40px;touch-action:pan-y}
+  #params label span{min-width:6ch;text-align:right;font:500 12px var(--mono);color:var(--lamp)}
+  #params label:has(input[type=checkbox]){flex:1}
+  #params input[type=checkbox]{width:18px;height:18px}
+}
 @media (prefers-reduced-motion:reduce){#banner.show{animation:none}}
 #tour{position:absolute;inset:0;z-index:30;pointer-events:none}
 #spot{position:absolute;border-radius:14px;box-shadow:0 0 0 9999px rgba(4,8,16,.62),0 0 0 2px rgba(255,255,255,.55),0 0 30px rgba(120,190,255,.45);transition:all .5s cubic-bezier(.2,.9,.3,1);opacity:0}
