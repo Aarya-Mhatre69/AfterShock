@@ -167,16 +167,13 @@ async function main() {
       }
       return null;
     };
-    let downAt = [0, 0];
-    canvas.addEventListener("pointerdown", (e) => { downAt = [e.clientX, e.clientY]; });
-    canvas.addEventListener("pointermove", (e) => { if (!picking) return; const p = pickGround(e.clientX, e.clientY); if (p && Math.abs(p.x) < 1300 && Math.abs(p.z) < 1500) { marker.visible = true; marker.position.set(p.x, gAt(p.x, p.z), p.z); } });
-    canvas.addEventListener("pointerup", (e) => {
-      if (!picking || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 5) return;
-      const p = pickGround(e.clientX, e.clientY); if (!p) return;
+    canvas.addEventListener("pointermove", (e) => { if (!picking || e.pointerType === "touch") return; const p = pickGround(e.clientX, e.clientY); if (p && Math.abs(p.x) < 1300 && Math.abs(p.z) < 1500) { marker.visible = true; marker.position.set(p.x, gAt(p.x, p.z), p.z); } });
+    rig.onTap = (x, y) => {
+      if (!picking) return;
+      const p = pickGround(x, y); if (!p) return;
       ctx.epicenter = { x: p.x, z: p.z }; picking = false; marker.position.set(p.x, gAt(p.x, p.z), p.z); marker.visible = true; ui.epicenterSet();
       ctx.log(`Target set at ${Math.round(p.x)}, ${Math.round(p.z)} m`, "info");
-    });
-    addEventListener("keydown", (e) => { if (e.key === "Escape" && picking) { picking = false; ui.cancelPick(); } });
+    };
 
     // ---- scenarios ----
     const frame = (x: number, z: number, d: number, yaw: number, pitch: number) => rig.flyTo(new THREE.Vector3(x, gAt(x, z), z), d, yaw, pitch, 3.8);

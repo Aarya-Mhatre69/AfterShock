@@ -15,7 +15,7 @@ export interface UiHooks {
 export type Tab = "natural" | "manmade" | "defend";
 const TABS: [Tab, string][] = [["natural", "Natural"], ["manmade", "Man-made"], ["defend", "Defend"]];
 
-interface Entry { id: string; name: string; sub?: string; glyph: string; tab: Tab; place: boolean; run: () => void; hue: number; frame?: boolean; on?: () => boolean }
+interface Entry { cal?: Calamity; id: string; name: string; sub?: string; glyph: string; tab: Tab; place: boolean; run: () => void; hue: number; frame?: boolean; on?: () => boolean }
 
 const h = (s: string) => { const t = document.createElement("template"); t.innerHTML = s.trim(); return t.content.firstElementChild as HTMLElement; };
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
@@ -54,6 +54,9 @@ const ICON: Record<string, string> = {
 
 /** Minimal HUD: one dock of calamity buttons. Press one, then click the map to place it. */
 export class Ui {
+  private phone = matchMedia("(max-width: 720px)");
+  private panel = h(`<section id="params" hidden></section>`);
+  private edits: (() => void)[] = [];
   private root = document.getElementById("hud")!;
   private entries: Entry[] = []; private pending: Entry | null = null; private tab: Tab = "natural"; private dock!: HTMLElement; private tabsEl!: HTMLElement; private hint!: HTMLElement; private chips!: HTMLElement;
   private bannerEl!: HTMLElement; private bannerT = 0; private tip!: HTMLElement; private mini!: HTMLCanvasElement; private miniBg!: HTMLCanvasElement; private miniT = 0; private report!: HTMLElement;
@@ -88,11 +91,14 @@ export class Ui {
     this.chips = h(`<div id="chips"></div>`); this.root.append(this.chips);
     this.hint = h(`<div id="hint" hidden></div>`); this.root.append(this.hint);
     const wrap = h(`<div id="dockwrap"><div id="tabs"></div><nav id="dock"></nav></div>`); this.root.append(wrap); this.dock = wrap.querySelector("#dock")!; this.tabsEl = wrap.querySelector("#tabs")!;
+    wrap.prepend(this.panel);
+    this.phone.addEventListener("change", () => { if (this.pending && !this.pending.place) this.cancelPick(); else this.renderDock(); });
     this.tip = h(`<div id="tip">Pick a disaster, then click the map to unleash it &nbsp;&middot;&nbsp; keys 1-9 &nbsp;&middot;&nbsp; Tab switches category &nbsp;&middot;&nbsp; ? tour</div>`); this.root.append(this.tip);
     this.bannerEl = h(`<div id="banner" hidden></div>`); this.root.append(this.bannerEl);
     this.buildMini(); this.report = h(`<section id="report" hidden></section>`); this.root.append(this.report);
     addEventListener("keydown", (e) => {
-      if ((e.target as HTMLElement)?.tagName === "INPUT" || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === "Escape" && this.pending) { this.cancelPick(); return; }
+      if (this.panel.contains(e.target as Node) || (e.target as HTMLElement)?.tagName === "INPUT" || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.code === "KeyH") { hooks.follow("heli"); return; }
       if (e.code === "KeyV") { vb.click(); return; }
       if (e.code === "KeyM") { const on = hooks.sound(); (tools.querySelector("#snd") as HTMLElement).setAttribute("aria-pressed", String(on)); return; }
@@ -105,11 +111,11 @@ export class Ui {
 
   private buildEntries() {
     const all = [...this.ctx.calamities.values()], E = this.entries;
-    const add = (c: Calamity, id: string, name: string, place: boolean, run: () => void, hue: number, tab: Tab = c.category) => E.push({ id, name, glyph: ICON[id] ?? ICON[c.id] ?? "", tab, place, run, hue });
+    const add = (c: Calamity, id: string, name: string, place: boolean, run: () => void, hue: number, tab: Tab = c.category) => E.push({ cal: c, id, name, glyph: ICON[id] ?? ICON[c.id] ?? "", tab, place, run, hue });
     for (const c of all.filter((x) => x.category === "natural")) {
       if (c.id === "flood") {
         const f = c as unknown as { launch(m: string, i: number): void };
-        ([["surge", "Storm Surge", 200], ["tsunami", "Tsunami", 190], ["dam", "Dam Burst", 210]] as const).forEach(([m, n, hue]) => add(c, m, n, false, () => f.launch(m, 1), hue));
+        ([["surge", "Storm Surge", 200], ["tsunami", "Tsunami", 190], ["dam", "Dam Burst", 210]] as const).forEach(([m, n, hue]) => add(c, m, n, false, () => f.launch(m, this.phone.matches ? c.p("sev") : 1), hue));
       } else add(c, c.id, c.name, c.needsEpicenter, () => c.start(), c.hue ?? 40);
     }
     for (const c of all.filter((x) => x.category === "manmade")) add(c, c.id, c.name, c.needsEpicenter, () => c.start(), c.hue ?? (c.id === "atomic" ? 8 : 20));
@@ -119,6 +125,8 @@ export class Ui {
   private visible() { return this.entries.filter((e) => e.tab === this.tab); }
   setTab(t: Tab) { if (t === this.tab) return; this.cancelPick(); this.tab = t; this.renderDock(); }
   private renderDock() {
+    this.edits = []; this.panel.replaceChildren(); this.panel.hidden = true;
+    if (this.phone.matches && this.pending) this.renderParams(this.pending);
     this.tabsEl.innerHTML = "";
     for (const [id, label] of TABS) { const b = h(`<button class="tab" aria-pressed="${id === this.tab}">${label}</button>`); b.onclick = () => this.setTab(id); this.tabsEl.append(b); }
     const bd = h(`<span id="budget" hidden></span>`); this.tabsEl.append(bd);
@@ -129,17 +137,56 @@ export class Ui {
     });
   }
 
+  private renderParams(e: Entry) {
+    const panel = this.panel, c = e.cal; panel.hidden = false;
+    const head = h(`<div><b>${esc(e.name)}</b>${e.place ? "<span>Tap map to place</span>" : '<button class="launch">Start</button>'}<button>Cancel</button></div>`);
+    (head.lastElementChild as HTMLElement).onclick = () => this.cancelPick();
+    const start = head.querySelector<HTMLButtonElement>(".launch");
+    if (start) start.onclick = () => { this.edits.forEach((apply) => apply()); this.cancelPick(); e.run(); };
+    panel.append(head);
+    if (!c) return;
+
+    // Keep edits local until placement or Start, including when the same calamity is already running.
+    for (const p of c.params) {
+      const value = c.id === "flood" && p.key === "sev" ? 1 : p.value;
+      const row = h(`<label>${esc(p.label)}<input type="range" min="${p.min}" max="${p.max}" step="${p.step}" value="${value}"><span aria-hidden="true"></span></label>`);
+      const input = row.querySelector("input")!;
+      const show = () => {
+        const v = input.valueAsNumber, text = p.format?.(v) ?? String(v);
+        const formatted = p.unit && !text.endsWith(p.unit) ? `${text} ${p.unit}` : text;
+        row.querySelector("span")!.textContent = formatted; input.setAttribute("aria-valuetext", formatted);
+      };
+      input.oninput = show; show(); panel.append(row);
+      this.edits.push(() => { p.value = input.valueAsNumber; });
+    }
+    for (const t of c.toggles) {
+      const row = h(`<label><input type="checkbox">${esc(t.label)}</label>`), input = row.querySelector("input")!;
+      input.checked = t.value; panel.append(row); this.edits.push(() => { t.value = input.checked; });
+    }
+    // Each flood scenario already has its own dock button.
+    if (c.id !== "flood") for (const o of c.options) {
+      const row = h(`<label>${esc(o.label)}<select></select></label>`), select = row.querySelector("select")!;
+      for (const opt of o.options) select.add(new Option(opt.label, opt.value));
+      select.value = o.value; panel.append(row); this.edits.push(() => { o.value = select.value; });
+    }
+  }
+
   private choose(e: Entry) {
     this.ctx.audio.start(); this.tip.hidden = true;
     if (this.pending === e) { this.cancelPick(); return; }
     this.cancelPick();
-    if (!e.place) { e.run(); this.renderDock(); return; }
-    this.pending = e; this.hooks.pickEpicenter(true); this.canvas.style.cursor = "crosshair";
-    this.hint.hidden = false; this.hint.textContent = `Click the map to place: ${e.name}  ·  Esc to cancel`; this.renderDock();
+    if (!e.place && !(this.phone.matches && e.cal)) { e.run(); this.renderDock(); return; }
+    this.pending = e;
+    if (e.place) {
+      this.hooks.pickEpicenter(true); this.canvas.style.cursor = "crosshair";
+      this.hint.hidden = false; this.hint.textContent = `Click the map to place: ${e.name}  ·  Esc to cancel`;
+    }
+    this.renderDock();
   }
 
   /** called by main once the user clicked the map */
   epicenterSet() {
+    this.edits.forEach((apply) => apply());
     const e = this.pending; this.pending = null; this.hint.hidden = true; this.canvas.style.cursor = ""; this.renderDock();
     if (!e) return;
     this.hooks.pickEpicenter(false);

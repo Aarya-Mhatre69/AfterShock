@@ -13,31 +13,63 @@ export class CameraRig {
   chaseDist = 300; private chaseYawS: number | null = null; chasePitch = 0.42; chaseSpin = 0.12; chaseYaw: (() => number | null) | null = null; speedLabel = 0;
   shake = 0; private keys = new Set<string>();
   private ptrs = new Map<number, { x: number; y: number; b: number }>();
-  private pinch = 0;
+  private pairStart: { x: number; y: number; span: number } | null = null;
+  onTap: (x: number, y: number) => void = () => {};
   onMode: (m: CamMode) => void = () => {};
   private anim: { t: number; dur: number; from: [THREE.Vector3, number, number, number]; to: [THREE.Vector3, number, number, number] } | null = null;
   /** set by main: true if a street-level position is blocked by a building */ blocked: (x: number, z: number) => boolean = () => false; onFly: () => void = () => {}; walkSpawn: (x: number, z: number) => [number, number] = (x, z) => [x, z]; private bob = 0;
   autoSpin = 0.04; chase: (() => THREE.Vector3 | null) | null = null; private bank = 0; private bankC = 0; private shakeT = 0; fov = 50; private fovC = 50;
 
   constructor(public camera: THREE.PerspectiveCamera, private el: HTMLElement, private ground: (x: number, z: number) => number) {
-    el.addEventListener("pointerdown", (e) => { el.setPointerCapture(e.pointerId); this.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, b: e.button }); this.anim = null; this.chase = null; this.chaseYaw = null; if (this.ptrs.size === 2) { const [a, b] = [...this.ptrs.values()]; this.pinch = Math.hypot(a.x - b.x, a.y - b.y); } });
-    const up = (e: PointerEvent) => { this.ptrs.delete(e.pointerId); };
-    el.addEventListener("pointerup", up); el.addEventListener("pointercancel", up);
-    el.addEventListener("pointermove", (e) => {
+    let tap: { x: number; y: number } | null = null;
+    el.addEventListener("pointerdown", (e) => {
+      el.setPointerCapture(e.pointerId);
+      this.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, b: e.button });
+      tap = this.ptrs.size === 1 && e.isPrimary && e.button === 0 && !e.shiftKey ? { x: e.clientX, y: e.clientY } : null;
+      this.anim = null; this.chase = null; this.chaseYaw = null;
+    });
+    addEventListener("pointerdown", (e) => { if (e.target !== el) tap = null; });
+    const move = (e: PointerEvent) => {
       const p = this.ptrs.get(e.pointerId); if (!p) return;
-      const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
-      if (this.ptrs.size === 2) { const [a, b] = [...this.ptrs.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y); this.zoom(this.pinch / Math.max(d, 1)); this.pinch = d; return; }
+      const dx = e.clientX - p.x, dy = e.clientY - p.y;
+      if (!dx && !dy) return;
+      if (tap && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > 5) tap = null;
       if (this.mode === "cinematic") this.setMode("orbit");
+      if (this.ptrs.size >= 2) this.pairStart ??= this.measurePair();
+      p.x = e.clientX; p.y = e.clientY;
+      if (this.pairStart) return;
       const panning = p.b === 2 || p.b === 1 || e.shiftKey;
       if (this.mode === "fly" || this.mode === "walk") { const sn = this.mode === "fly" ? 0.0022 : 0.0030; this.yaw += dx * sn; this.pitch = clamp(this.pitch + dy * sn, -1.35, 1.35); }
       else if (panning) this.pan(-dx, dy);
       else { this.yaw += dx * 0.005; this.pitch = clamp(this.pitch + dy * 0.004, 4 * D2R, 88 * D2R); }
-    });
+    };
+    const up = (e: PointerEvent) => {
+      if (!this.ptrs.has(e.pointerId)) return;
+      if (e.type === "pointerup") move(e);
+      this.flushPair();
+      this.ptrs.delete(e.pointerId);
+      if (tap && e.type === "pointerup") this.onTap(e.clientX, e.clientY);
+      tap = null;
+    };
+    el.addEventListener("pointermove", move);
+    el.addEventListener("pointerup", up); el.addEventListener("pointercancel", up); el.addEventListener("lostpointercapture", up);
     el.addEventListener("wheel", (e) => { e.preventDefault(); if (this.mode === "fly") this.flySpeed = clamp(this.flySpeed * (e.deltaY < 0 ? 1.15 : 0.87), 6, 500); else this.zoom(Math.exp(clamp(e.deltaY, -140, 140) * 0.0021)); }, { passive: false });
     el.addEventListener("contextmenu", (e) => e.preventDefault());
     addEventListener("keydown", (e) => { if ((e.target as HTMLElement)?.tagName === "INPUT") return; this.keys.add(e.code); if (e.code === "KeyF") this.setMode(this.mode === "fly" ? "orbit" : "fly"); if (e.code === "KeyG") this.setMode(this.mode === "walk" ? "orbit" : "walk"); if (e.code === "Escape" && (this.mode === "walk" || this.mode === "fly")) this.setMode("orbit"); if (e.code === "KeyC") this.setMode(this.mode === "cinematic" ? "orbit" : "cinematic"); });
-    addEventListener("keyup", (e) => this.keys.delete(e.code)); addEventListener("blur", () => this.keys.clear());
+    addEventListener("keyup", (e) => this.keys.delete(e.code)); addEventListener("blur", () => { this.keys.clear(); this.ptrs.clear(); this.pairStart = null; tap = null; });
     this.cT.copy(this.target);
+  }
+
+  private measurePair() {
+    const [a, b] = this.ptrs.values();
+    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, span: Math.hypot(a.x - b.x, a.y - b.y) };
+  }
+  // Both fingers report separately. Consume their combined motion once per frame or before a finger leaves.
+  private flushPair() {
+    if (!this.pairStart) return;
+    const { x, y, span } = this.measurePair(), prev = this.pairStart; this.pairStart = null;
+    if (this.mode === "orbit" && (x !== prev.x || y !== prev.y)) this.pan(prev.x - x, y - prev.y);
+    if (span >= 8 && prev.span >= 8) this.zoom(prev.span / span); // ignore nearly coincident fingers
   }
 
   private fwd(y: number, p: number, o: THREE.Vector3) { return o.set(Math.sin(y) * Math.cos(p), -Math.sin(p), -Math.cos(y) * Math.cos(p)); }
@@ -74,6 +106,7 @@ export class CameraRig {
   }
 
   update(dt: number) {
+    this.flushPair();
     const k = 1 - Math.exp(-dt * 5);
     const ks = this.keys, sy = Math.sin(this.yaw), cy = Math.cos(this.yaw);
     if (this.mode === "walk") {
